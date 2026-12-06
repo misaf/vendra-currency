@@ -5,16 +5,15 @@ declare(strict_types=1);
 namespace Misaf\VendraCurrency\Providers;
 
 use Composer\InstalledVersions;
-
 use Filament\Panel;
 use Illuminate\Foundation\Console\AboutCommand;
 use Misaf\VendraCurrency\Console\Commands\SeedCommand;
 use Misaf\VendraCurrency\CurrencyPlugin;
 use Misaf\VendraCurrency\Models\Currency;
+use Misaf\VendraCurrency\Support\EloquentCurrencyResolver;
 use Misaf\VendraSupport\Contracts\CurrencyResolver;
 use Misaf\VendraSupport\Filament\Concerns\ResolvesConfiguredPanels;
-use Misaf\VendraSupport\Support\EloquentCurrencyResolver;
-use Misaf\VendraSupport\Support\TenantSeeders;
+use Misaf\VendraSupport\Tenancy\TenantSeeders;
 use Spatie\LaravelPackageTools\Commands\InstallCommand;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
@@ -27,11 +26,12 @@ final class CurrencyServiceProvider extends PackageServiceProvider
     {
         $package
             ->name('vendra-currency')
+            ->hasConfigFile()
             ->hasTranslations()
             ->hasMigrations([
-                'create_currencies_table'
+                'create_currencies_table',
             ])
-            ->hasCommands(SeedCommand::class)
+            ->hasConsoleCommand(SeedCommand::class)
             ->hasInstallCommand(function (InstallCommand $command): void {
                 $command->askToStarRepoOnGitHub('misaf/vendra-currency');
             });
@@ -41,11 +41,11 @@ final class CurrencyServiceProvider extends PackageServiceProvider
     {
         $this->app->singleton(
             CurrencyResolver::class,
-            fn(): EloquentCurrencyResolver => new EloquentCurrencyResolver(Currency::class),
+            fn (): EloquentCurrencyResolver => new EloquentCurrencyResolver(Currency::class),
         );
 
         Panel::configureUsing(function (Panel $panel): void {
-            if ( ! $this->shouldRegisterOnPanel($panel->getId(), 'vendra-currency')) {
+            if (! $this->shouldRegisterOnPanel($panel->getId(), 'vendra-currency')) {
                 return;
             }
 
@@ -55,8 +55,13 @@ final class CurrencyServiceProvider extends PackageServiceProvider
 
     public function packageBooted(): void
     {
-        $this->app->make(TenantSeeders::class)->register('vendra-currency:seed', priority: 30);
+        /*
+        | `currencies` is deliberately absent from the TenantTableRegistry: a
+        | null tenant id is a platform currency, so the `vendra-tenant:enable`
+        | retrofit must never backfill those rows or force the column NOT NULL.
+        */
+        $this->app->make(TenantSeeders::class)->register(SeedCommand::class, priority: 30);
 
-        AboutCommand::add('Vendra Currency', fn() => ['Version' => InstalledVersions::getPrettyVersion('misaf/vendra-currency')]);
+        AboutCommand::add('Vendra Currency', fn (): array => ['Version' => InstalledVersions::getPrettyVersion('misaf/vendra-currency')]);
     }
 }
